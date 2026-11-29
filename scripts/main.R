@@ -49,6 +49,7 @@ earn_test  <- testing(split)
 # Fit a linear regression model using height, age, and sex to predict earnings
 lm_base <- lm(earnings ~ height + age + sex, data = earn_train)
 summary(lm_base)
+plot(lm_base, which = 1)
 
 # Generate predictions for both the training and testing datasets
 bind_rows(
@@ -129,3 +130,51 @@ earn_test |>
   group_by(model) |>
   metrics(truth = earnings, estimate = pred) |>
   pivot_wider(names_from = .metric, values_from = .estimate)
+
+
+#---- Buildling A Better Model Working Machine Learner ----#
+# 2.1
+
+# Non-linear model with log transformation of earnings to stabilize variance and improve model fit
+# To remove the super high earners, we filter the training data to include only those with earnings greater than 0
+lm_b <- lm(
+  log(earnings) ~ height + age + sex + education,
+  data = earn_train |> filter(earnings > 0)
+)
+summary(lm_b)
+plot(lm_b, which = 1)
+
+# Converts the predictions back to the original scale by exponentiating them
+broom::tidy(lm_b, conf.int = TRUE) |>
+  filter(term != "(Intercept)") |>
+  mutate(
+    increment = if_else(term == "height", 0.1, 1),
+    comparison = if_else(term == "height", "per 10 cm", "per unit / vs. reference"),
+    percent_change = 100 * (exp(estimate * increment) - 1),
+    percent_low = 100 * (exp(conf.low * increment) - 1),
+    percent_high = 100 * (exp(conf.high * increment) - 1)
+  ) |>
+  select(term, comparison, percent_change, percent_low, percent_high)
+
+
+
+# Interaction model as there is a possibility that the effect of height on earnings may differ by sex, we include an interaction term between height and sex in the model. 
+# This allows us to capture any potential differences in how height influences earnings for males and females.
+interaction_m <- lm(earnings ~ height * sex + age + education,
+  data = earn_train |> filter(earnings > 0)
+)
+
+summary(interaction_m)
+
+broom::tidy(interaction_m, conf.int = TRUE) |>
+  filter(term != "(Intercept)") |>
+  mutate(
+    increment = if_else(term == "height", 0.1, 1),
+    comparison = if_else(term == "height", "per 10 cm", "per unit / vs. reference"),
+    percent_change = 100 * (exp(estimate * increment) - 1),
+    percent_low = 100 * (exp(conf.low * increment) - 1),
+    percent_high = 100 * (exp(conf.high * increment) - 1)
+  ) |>
+  select(term, comparison, percent_change, percent_low, percent_high)
+
+#
