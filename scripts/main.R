@@ -115,7 +115,8 @@ summary(lm_edu_inter)
 
 # NEW STEP: Add race & is_hispanic, plus a smooth spline for age
 lm_full_lin <- lm(
-  earnings ~ height * sex + splines::ns(age, df = 4) + education + race + is_hispanic,
+  earnings ~ height * sex + splines::ns(age, df = 4) +
+    education + race + is_hispanic,
   data = earn_train
 )
 
@@ -141,8 +142,8 @@ earn_test |>
 #---- Buildling A Better Model Working Machine Learner ----#
 # 2.1
 
-# Non-linear model with log transformation of earnings to stabilize variance and improve model fit
-# To remove the super high earners, we filter the training data to include only those with earnings greater than 0
+# Log-transform earnings to help stabilize variance and improve model fit.
+# Filter out non-positive earnings because their logarithms are undefined.
 lm_b <- lm(
   log(earnings) ~ height + age + sex + education,
   data = earn_train |> filter(earnings > 0)
@@ -155,7 +156,9 @@ broom::tidy(lm_b, conf.int = TRUE) |>
   filter(term != "(Intercept)") |>
   mutate(
     increment = if_else(term == "height", 0.1, 1),
-    comparison = if_else(term == "height", "per 10 cm", "per unit / vs. reference"),
+    comparison = if_else(
+      term == "height", "per 10 cm", "per unit / vs. reference"
+    ),
     percent_change = 100 * (exp(estimate * increment) - 1),
     percent_low = 100 * (exp(conf.low * increment) - 1),
     percent_high = 100 * (exp(conf.high * increment) - 1)
@@ -164,8 +167,8 @@ broom::tidy(lm_b, conf.int = TRUE) |>
 
 
 
-# Interaction model as there is a possibility that the effect of height on earnings may differ by sex, we include an interaction term between height and sex in the model. 
-# This allows us to capture any potential differences in how height influences earnings for males and females.
+# Include a height-by-sex interaction to allow the estimated relationship
+# between height and earnings to differ by sex.
 interaction_m <- lm(earnings ~ height * sex + age + education,
   data = earn_train |> filter(earnings > 0)
 )
@@ -176,7 +179,9 @@ broom::tidy(interaction_m, conf.int = TRUE) |>
   filter(term != "(Intercept)") |>
   mutate(
     increment = if_else(term == "height", 0.1, 1),
-    comparison = if_else(term == "height", "per 10 cm", "per unit / vs. reference"),
+    comparison = if_else(
+      term == "height", "per 10 cm", "per unit / vs. reference"
+    ),
     percent_change = 100 * (exp(estimate * increment) - 1),
     percent_low = 100 * (exp(conf.low * increment) - 1),
     percent_high = 100 * (exp(conf.high * increment) - 1)
@@ -224,3 +229,23 @@ comparison |>
 # The small score difference doesnt make one model a clear winner.
 # Neither model predicts earnings well, as evidenced by the low R-squared values
 # Switching to the log model didnt noticeably improve the guesses
+
+# Notes about model adjustments and statistical integrity:
+# There is an important distinction between improving a statistical model and
+# changing the data to obtain a more desirable result.
+#
+# - Removing comparisons because they produce undesirable results can
+#   introduce selection bias; it does not resolve model limitations.
+# - A log transformation is legitimate when justified by the data, but it
+#   changes the outcome scale and how results are interpreted.
+# - Removing observations requires a defensible reason, such as a measurement
+#   error, rather than a desire to improve statistical significance.
+#
+# To improve the model while retaining valid observations:
+# - Investigate residuals and model assumptions.
+# - Test alternative model specifications.
+# - Compare predictive performance using cross-validation.
+# - Report uncertainty and limitations.
+#
+# Select a model appropriate for the data rather than modifying data to obtain
+# a preferred result.
