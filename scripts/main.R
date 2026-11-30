@@ -7,8 +7,11 @@ install.packages("broom")
 install.packages("mgcv")
 install.packages("ranger")
 install.packages("yardstick")
+install.packages("knitr")
 
-
+# Convert the R script to main.Rmd without knitting it to a report
+knitr::spin("scripts/main.R", knit = FALSE, format = "Rmd")
+rmarkdown::render("scripts/main.Rmd")
 
 #Libary Installation
 library(tidyverse)
@@ -19,6 +22,9 @@ library(rpart.plot)
 library(mgcv)
 library(ranger)
 library(yardstick)
+
+
+#
 
 #---- Data Preparation ----#
 # Pipeline operator to read the CSV file
@@ -62,7 +68,7 @@ bind_rows(
 
 # 1.2 Decicion Tree Model
 tree_base <- rpart(
-  earnings ~ height + age + sex,
+  earnings ~ height + age + sex + education + race + is_hispanic,
   data = earn_train, method = "anova"
 )
 
@@ -177,4 +183,44 @@ broom::tidy(interaction_m, conf.int = TRUE) |>
   ) |>
   select(term, comparison, percent_change, percent_low, percent_high)
 
-#
+#Compare test set RMSE and R² against your previous model
+train_pos <- earn_train |> filter(earnings > 0)
+test_pos  <- earn_test  |> filter(earnings > 0)
+
+# Fit linear and log-linear models on the positive earnings subset
+linear_model <- lm(
+  earnings ~ height + age + sex + education,
+  data = train_pos
+)
+
+log_model <- lm(
+  log(earnings) ~ height + age + sex + education,
+  data = train_pos
+)
+
+# Smearing correction helps convert log predictions back to expected earnings
+smearing_factor <- mean(exp(residuals(log_model)))
+
+# Compare the predictions of both models on the test set
+comparison <- tibble(
+  actual = test_pos$earnings,
+  linear = predict(linear_model, newdata = test_pos),
+  log_model = exp(predict(log_model, newdata = test_pos)) * smearing_factor
+)
+
+# Calculate RMSE, MAE, and R-squared for both models
+comparison |>
+  pivot_longer(-actual, names_to = "model", values_to = "predicted") |>
+  group_by(model) |>
+  summarise(
+    RMSE = sqrt(mean((actual - predicted)^2)),
+    MAE = mean(abs(actual - predicted)),
+    R_squared = 1 - sum((actual - predicted)^2) /
+      sum((actual - mean(actual))^2),
+    .groups = "drop"
+  )
+
+
+# The small score difference doesnt make one model a clear winner.
+# Neither model predicts earnings well, as evidenced by the low R-squared values
+# Switching to the log model didnt noticeably improve the guesses
